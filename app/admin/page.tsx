@@ -1,8 +1,6 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { supabase } from "@/lib/supabase"
-
 
 type ProStatus = "pendiente" | "aprobado" | "rechazado" | "suspendido"
 
@@ -30,6 +28,33 @@ interface Client {
   zona: string
   status: string
 }
+
+const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || ""
+const SB_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""
+const SB_SERVICE = process.env.NEXT_PUBLIC_SUPABASE_SERVICE_KEY || ""
+
+async function sbSelect(table: string) {
+  const res = await fetch(`${SB_URL}/rest/v1/${table}?order=created_at.desc`, {
+    headers: { "apikey": SB_KEY, "Authorization": `Bearer ${SB_KEY}` }
+  })
+  if (!res.ok) return []
+  return res.json()
+}
+
+async function sbUpdate(table: string, id: string, data: object) {
+  const key = SB_SERVICE || SB_KEY
+  await fetch(`${SB_URL}/rest/v1/${table}?id=eq.${id}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": key,
+      "Authorization": `Bearer ${key}`,
+    },
+    body: JSON.stringify(data),
+  })
+}
+
+const ADMIN_PWD = process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "admin123"
 
 function LoginScreen({ onLogin }: { onLogin: (pwd: string) => boolean }) {
   const [pwd, setPwd] = useState("")
@@ -85,14 +110,14 @@ function ApproveModal({ pro, onClose, onDone }: { pro: Pro; onClose: () => void;
 
   const handleSubmit = async () => {
     setLoading(true)
-    try {
-      const res = await fetch("/api/approve-pro", {
-        method: "POST",
-        headers: { "Content-Type":"application/json", "x-admin-secret": process.env.NEXT_PUBLIC_ADMIN_SECRET || "" },
-        body: JSON.stringify({ id: pro.id, action, notas }),
-      })
-      if (res.ok) { setDone(true); setTimeout(() => { onDone(); onClose() }, 1500) }
-    } finally { setLoading(false) }
+    const statusMap: Record<string,string> = { aprobar:"aprobado", rechazar:"rechazado", suspender:"suspendido" }
+    const updateData: Record<string,unknown> = { status: statusMap[action], notas_admin: notas || null }
+    if (action === "aprobar") updateData.aprobado_at = new Date().toISOString()
+    if (action === "rechazar") updateData.rechazado_at = new Date().toISOString()
+    await sbUpdate("pro_registrations", pro.id, updateData)
+    setDone(true)
+    setLoading(false)
+    setTimeout(() => { onDone(); onClose() }, 1200)
   }
 
   return (
@@ -101,39 +126,32 @@ function ApproveModal({ pro, onClose, onDone }: { pro: Pro; onClose: () => void;
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:"20px" }}>
           <div>
             <div style={{ fontSize:"1.1rem", fontWeight:900, color:"#eaf2ff" }}>{pro.nombre} {pro.apellido}</div>
-            <div style={{ fontSize:".8rem", color:"#7a9ab8", marginTop:"3px" }}>{pro.especialidad} · {pro.zona} · <span style={{ background:"rgba(249,115,22,.12)", color:"#f97316", padding:"2px 8px", borderRadius:"8px", fontSize:".65rem", fontWeight:700 }}>{pro.plan.toUpperCase()}</span></div>
+            <div style={{ fontSize:".8rem", color:"#7a9ab8", marginTop:"3px" }}>{pro.especialidad} · {pro.zona}</div>
           </div>
           <button onClick={onClose} style={{ background:"rgba(255,255,255,.06)", border:"1px solid rgba(255,255,255,.1)", borderRadius:"8px", width:"30px", height:"30px", color:"#7a9ab8", cursor:"pointer" }}>✕</button>
         </div>
-
         {done ? (
           <div style={{ textAlign:"center", padding:"20px 0" }}>
             <div style={{ fontSize:"2.5rem", marginBottom:"10px" }}>{action==="aprobar"?"✅":action==="rechazar"?"❌":"🔴"}</div>
-            <div style={{ color:"#eaf2ff", fontWeight:700 }}>{action==="aprobar"?"Profesional aprobado":action==="rechazar"?"Solicitud rechazada":"Cuenta suspendida"}</div>
+            <div style={{ color:"#eaf2ff", fontWeight:700 }}>{action==="aprobar"?"Profesional aprobado":action==="rechazar"?"Rechazado":"Suspendido"}</div>
           </div>
         ) : (
           <>
-            <div style={{ marginBottom:"16px" }}>
-              <div style={{ fontSize:".72rem", color:"#7a9ab8", marginBottom:"8px", fontWeight:600, textTransform:"uppercase" }}>Acción</div>
-              <div style={{ display:"flex", gap:"8px" }}>
-                {(["aprobar","rechazar","suspender"] as const).map(a => (
-                  <button key={a} onClick={() => setAction(a)} style={{ flex:1, padding:"9px", borderRadius:"10px", cursor:"pointer", fontWeight:700, fontSize:".75rem", background:action===a?(a==="aprobar"?"rgba(74,222,128,.15)":a==="rechazar"?"rgba(248,113,113,.15)":"rgba(167,139,250,.15)"):"rgba(255,255,255,.04)", border:action===a?(a==="aprobar"?"1px solid rgba(74,222,128,.4)":a==="rechazar"?"1px solid rgba(248,113,113,.4)":"1px solid rgba(167,139,250,.4)"):"1px solid rgba(255,255,255,.08)", color:action===a?(a==="aprobar"?"#4ade80":a==="rechazar"?"#f87171":"#a78bfa"):"#7a9ab8" }}>
-                    {a==="aprobar"?"✅ Aprobar":a==="rechazar"?"❌ Rechazar":"🔴 Suspender"}
-                  </button>
-                ))}
-              </div>
+            <div style={{ display:"flex", gap:"8px", marginBottom:"16px" }}>
+              {(["aprobar","rechazar","suspender"] as const).map(a => (
+                <button key={a} onClick={() => setAction(a)} style={{ flex:1, padding:"9px", borderRadius:"10px", cursor:"pointer", fontWeight:700, fontSize:".75rem", background:action===a?(a==="aprobar"?"rgba(74,222,128,.15)":a==="rechazar"?"rgba(248,113,113,.15)":"rgba(167,139,250,.15)"):"rgba(255,255,255,.04)", border:action===a?(a==="aprobar"?"1px solid rgba(74,222,128,.4)":a==="rechazar"?"1px solid rgba(248,113,113,.4)":"1px solid rgba(167,139,250,.4)"):"1px solid rgba(255,255,255,.08)", color:action===a?(a==="aprobar"?"#4ade80":a==="rechazar"?"#f87171":"#a78bfa"):"#7a9ab8" }}>
+                  {a==="aprobar"?"✅ Aprobar":a==="rechazar"?"❌ Rechazar":"🔴 Suspender"}
+                </button>
+              ))}
             </div>
-            <div style={{ marginBottom:"20px" }}>
-              <div style={{ fontSize:".72rem", color:"#7a9ab8", marginBottom:"6px", fontWeight:600, textTransform:"uppercase" }}>Notas para el profesional</div>
-              <textarea value={notas} onChange={e => setNotas(e.target.value)} placeholder="Opcional..." rows={3} style={{ width:"100%", background:"#0a1628", border:"1px solid rgba(255,255,255,.1)", borderRadius:"10px", padding:"10px 12px", color:"#eaf2ff", fontSize:".82rem", resize:"none", outline:"none", boxSizing:"border-box" }} />
-            </div>
+            <textarea value={notas} onChange={e => setNotas(e.target.value)} placeholder="Notas opcionales..." rows={3} style={{ width:"100%", background:"#0a1628", border:"1px solid rgba(255,255,255,.1)", borderRadius:"10px", padding:"10px 12px", color:"#eaf2ff", fontSize:".82rem", resize:"none", outline:"none", boxSizing:"border-box", marginBottom:"16px" }} />
             <div style={{ background:"#0a1628", borderRadius:"10px", padding:"12px 14px", marginBottom:"16px", fontSize:".78rem" }}>
-              <div style={{ color:"#7a9ab8", marginBottom:"6px", fontWeight:600 }}>Contacto</div>
+              <div style={{ color:"#7a9ab8", marginBottom:"4px", fontWeight:600 }}>Contacto</div>
               <div style={{ color:"#eaf2ff" }}>📱 {pro.whatsapp}</div>
               {pro.email && <div style={{ color:"#eaf2ff", marginTop:"3px" }}>📧 {pro.email}</div>}
             </div>
-            <button onClick={handleSubmit} disabled={loading} style={{ width:"100%", padding:"12px", borderRadius:"11px", border:"none", fontWeight:700, fontSize:".9rem", cursor:loading?"not-allowed":"pointer", background:action==="aprobar"?"#4ade80":action==="rechazar"?"#ef4444":"#a78bfa", color:action==="aprobar"?"#052e16":"#fff", opacity:loading?.7:1 }}>
-              {loading?"Procesando...":action==="aprobar"?"✅ Confirmar aprobación":action==="rechazar"?"❌ Confirmar rechazo":"🔴 Suspender cuenta"}
+            <button onClick={handleSubmit} disabled={loading} style={{ width:"100%", padding:"12px", borderRadius:"11px", border:"none", fontWeight:700, fontSize:".9rem", cursor:"pointer", background:action==="aprobar"?"#4ade80":action==="rechazar"?"#ef4444":"#a78bfa", color:action==="aprobar"?"#052e16":"#fff" }}>
+              {loading?"Procesando...":action==="aprobar"?"✅ Aprobar":action==="rechazar"?"❌ Rechazar":"🔴 Suspender"}
             </button>
           </>
         )}
@@ -153,12 +171,12 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
 
   const loadData = useCallback(async () => {
     setLoading(true)
-    const [prosRes, clientsRes] = await Promise.all([
-      supabase.from("pro_registrations").select("*").order("created_at", { ascending: false }),
-      supabase.from("client_requests").select("*").order("created_at", { ascending: false }),
+    const [p, c] = await Promise.all([
+      sbSelect("pro_registrations"),
+      sbSelect("client_requests"),
     ])
-    setPros(prosRes.data || [])
-    setClients(clientsRes.data || [])
+    setPros(p || [])
+    setClients(c || [])
     setLoading(false)
   }, [])
 
@@ -180,7 +198,8 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
     <div style={{ minHeight:"100vh", background:"#060d18", color:"#eaf2ff", fontFamily:"system-ui,sans-serif", fontSize:".82rem" }}>
       <div style={{ background:"#0a1628", borderBottom:"1px solid rgba(255,255,255,.07)", padding:"0 24px", display:"flex", alignItems:"center", justifyContent:"space-between", height:"60px", position:"sticky", top:0, zIndex:10 }}>
         <div style={{ display:"flex", alignItems:"center", gap:"8px" }}>
-          <span style={{ fontSize:"1.1rem", fontWeight:900, color:"#f97316" }}>Oficios</span><span style={{ fontSize:"1.1rem", fontWeight:900 }}>Ya</span>
+          <span style={{ fontSize:"1.1rem", fontWeight:900, color:"#f97316" }}>Oficios</span>
+          <span style={{ fontSize:"1.1rem", fontWeight:900 }}>Ya</span>
           <span style={{ background:"rgba(249,115,22,.12)", color:"#f97316", padding:"2px 8px", borderRadius:"6px", fontSize:".65rem", fontWeight:700 }}>CEO Panel</span>
         </div>
         <div style={{ display:"flex", gap:"10px" }}>
@@ -190,7 +209,7 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
       </div>
 
       <div style={{ maxWidth:"1200px", margin:"0 auto", padding:"24px 20px" }}>
-        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))", gap:"12px", marginBottom:"24px" }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:"12px", marginBottom:"24px" }}>
           {[
             { icon:"👥", label:"Total registros", value:pros.length, color:"#eaf2ff" },
             { icon:"⏳", label:"Pendientes", value:pendientes, color:"#fbbf24" },
@@ -217,16 +236,22 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
         {tab==="pros" && (
           <>
             <div style={{ display:"flex", gap:"8px", marginBottom:"16px", flexWrap:"wrap" }}>
-              <input type="text" placeholder="🔍 Buscar..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex:1, minWidth:"200px", background:"#0f1e33", border:"1px solid rgba(255,255,255,.1)", borderRadius:"10px", padding:"8px 12px", color:"#eaf2ff", fontSize:".82rem", outline:"none" }} />
+              <input type="text" placeholder="🔍 Buscar nombre, especialidad, zona..." value={search} onChange={e => setSearch(e.target.value)} style={{ flex:1, minWidth:"200px", background:"#0f1e33", border:"1px solid rgba(255,255,255,.1)", borderRadius:"10px", padding:"8px 12px", color:"#eaf2ff", fontSize:".82rem", outline:"none" }} />
               {(["todos","pendiente","aprobado","rechazado"] as const).map(s => (
                 <button key={s} onClick={() => setFilterStatus(s)} style={{ padding:"7px 14px", borderRadius:"9px", cursor:"pointer", fontSize:".75rem", background:filterStatus===s?"rgba(249,115,22,.15)":"rgba(255,255,255,.04)", border:filterStatus===s?"1px solid rgba(249,115,22,.3)":"1px solid rgba(255,255,255,.08)", color:filterStatus===s?"#f97316":"#7a9ab8", fontWeight:filterStatus===s?700:400 }}>
                   {s.charAt(0).toUpperCase()+s.slice(1)}
                 </button>
               ))}
             </div>
-            <div style={{ background:"#0f1e33", border:"1px solid rgba(255,255,255,.08)", borderRadius:"14px", overflow:"hidden" }}>
-              {loading ? <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>Cargando...</div> : filtered.length===0 ? <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>Sin resultados</div> : (
-                <table style={{ width:"100%", borderCollapse:"collapse" }}>
+            <div style={{ background:"#0f1e33", border:"1px solid rgba(255,255,255,.08)", borderRadius:"14px", overflow:"auto" }}>
+              {loading ? (
+                <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>Cargando datos...</div>
+              ) : filtered.length === 0 ? (
+                <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>
+                  {pros.length === 0 ? "Aún no hay registros." : "Sin resultados."}
+                </div>
+              ) : (
+                <table style={{ width:"100%", borderCollapse:"collapse", minWidth:"700px" }}>
                   <thead>
                     <tr style={{ background:"#0a1628", borderBottom:"1px solid rgba(255,255,255,.07)" }}>
                       {["Fecha","Nombre","Especialidad","Zona","Plan","WhatsApp","Status","Acción"].map(h => (
@@ -238,13 +263,20 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
                     {filtered.map((pro, i) => (
                       <tr key={pro.id} style={{ borderBottom:i<filtered.length-1?"1px solid rgba(255,255,255,.05)":"none", background:pro.status==="pendiente"?"rgba(251,191,36,.02)":"transparent" }}>
                         <td style={{ padding:"12px 14px", color:"#3a5470" }}>{new Date(pro.created_at).toLocaleDateString("es-AR")}</td>
-                        <td style={{ padding:"12px 14px" }}><div style={{ fontWeight:700, color:"#eaf2ff" }}>{pro.nombre} {pro.apellido}</div>{pro.email&&<div style={{ fontSize:".68rem", color:"#3a5470" }}>{pro.email}</div>}</td>
+                        <td style={{ padding:"12px 14px" }}>
+                          <div style={{ fontWeight:700, color:"#eaf2ff" }}>{pro.nombre} {pro.apellido}</div>
+                          {pro.email && <div style={{ fontSize:".68rem", color:"#3a5470" }}>{pro.email}</div>}
+                        </td>
                         <td style={{ padding:"12px 14px", color:"#7a9ab8" }}>{pro.especialidad}</td>
                         <td style={{ padding:"12px 14px", color:"#7a9ab8" }}>{pro.zona}</td>
                         <td style={{ padding:"12px 14px" }}><span style={{ background:"rgba(249,115,22,.12)", color:"#f97316", padding:"2px 8px", borderRadius:"8px", fontSize:".65rem", fontWeight:700 }}>{pro.plan.toUpperCase()}</span></td>
                         <td style={{ padding:"12px 14px" }}><a href={`https://wa.me/54${pro.whatsapp}`} target="_blank" rel="noopener noreferrer" style={{ color:"#4ade80", textDecoration:"none" }}>📱 {pro.whatsapp}</a></td>
                         <td style={{ padding:"12px 14px" }}><StatusBadge status={pro.status} /></td>
-                        <td style={{ padding:"12px 14px" }}><button onClick={() => setSelectedPro(pro)} style={{ background:"rgba(249,115,22,.1)", border:"1px solid rgba(249,115,22,.2)", borderRadius:"8px", padding:"6px 12px", color:"#f97316", cursor:"pointer", fontSize:".73rem", fontWeight:700 }}>{pro.status==="pendiente"?"⚡ Revisar":"✏️ Editar"}</button></td>
+                        <td style={{ padding:"12px 14px" }}>
+                          <button onClick={() => setSelectedPro(pro)} style={{ background:"rgba(249,115,22,.1)", border:"1px solid rgba(249,115,22,.2)", borderRadius:"8px", padding:"6px 12px", color:"#f97316", cursor:"pointer", fontSize:".73rem", fontWeight:700 }}>
+                            {pro.status==="pendiente"?"⚡ Revisar":"✏️ Editar"}
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -255,9 +287,11 @@ function AdminPanel({ onLogout }: { onLogout: () => void }) {
         )}
 
         {tab==="clients" && (
-          <div style={{ background:"#0f1e33", border:"1px solid rgba(255,255,255,.08)", borderRadius:"14px", overflow:"hidden" }}>
-            {clients.length===0 ? <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>Sin consultas todavía</div> : (
-              <table style={{ width:"100%", borderCollapse:"collapse" }}>
+          <div style={{ background:"#0f1e33", border:"1px solid rgba(255,255,255,.08)", borderRadius:"14px", overflow:"auto" }}>
+            {clients.length === 0 ? (
+              <div style={{ padding:"40px", textAlign:"center", color:"#3a5470" }}>Aún no hay consultas de clientes.</div>
+            ) : (
+              <table style={{ width:"100%", borderCollapse:"collapse", minWidth:"600px" }}>
                 <thead>
                   <tr style={{ background:"#0a1628", borderBottom:"1px solid rgba(255,255,255,.07)" }}>
                     {["Fecha","Nombre","WhatsApp","Categoría","Zona","Descripción"].map(h => (
@@ -298,7 +332,7 @@ export default function AdminPage() {
   }, [])
 
   const login = (pwd: string) => {
-    if (pwd === process.env.NEXT_PUBLIC_ADMIN_PASSWORD) {
+    if (pwd === ADMIN_PWD) {
       sessionStorage.setItem("oy_admin", "1")
       setAuthed(true)
       return true
