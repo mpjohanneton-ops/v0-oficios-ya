@@ -54,7 +54,9 @@ export function ProModal({ open, onClose }: { open: boolean; onClose: () => void
     return () => document.removeEventListener("keydown", handleEsc)
   }, [onClose])
 
-  const handleSubmit = () => {
+  const [submitting, setSubmitting] = useState(false)
+
+  const handleSubmit = async () => {
     const newErrors: Record<string, boolean> = {}
     if (!nombre) newErrors.nombre = true
     if (!apellido) newErrors.apellido = true
@@ -64,7 +66,19 @@ export function ProModal({ open, onClose }: { open: boolean; onClose: () => void
     setErrors(newErrors)
     if (Object.keys(newErrors).length > 0) return
     if (!terms) { alert("Necesitás aceptar los Términos y Condiciones para continuar."); return }
-    setSubmitted(true)
+    setSubmitting(true)
+    try {
+      await fetch("/api/register-pro", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre, apellido, whatsapp: wapp, email, especialidad: esp, zona, plan }),
+      })
+    } catch {
+      console.warn("Error guardando en DB")
+    } finally {
+      setSubmitting(false)
+      setSubmitted(true)
+    }
   }
 
   const planLabels: Record<string, string> = {
@@ -246,7 +260,9 @@ export function ClientModal({ open, onClose }: { open: boolean; onClose: () => v
     return () => document.removeEventListener("keydown", handleEsc)
   }, [onClose])
 
-  const handleSubmit = () => {
+ const [submitting, setSubmitting] = useState(false)
+
+  const handleSubmit = async () => {
     const newErrors: Record<string, boolean> = {}
     if (!cat) newErrors.cat = true
     if (!desc) newErrors.desc = true
@@ -255,8 +271,20 @@ export function ClientModal({ open, onClose }: { open: boolean; onClose: () => v
     if (!wapp) newErrors.wapp = true
     setErrors(newErrors)
     if (Object.keys(newErrors).length > 0) return
-    setSubmitted(true)
-  }
+    setSubmitting(true)
+    try {
+      await fetch("/api/register-client", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nombre, whatsapp: wapp, categoria: cat, descripcion: desc, zona }),
+      })
+    } catch {
+      console.warn("Error guardando en DB")
+    } finally {
+      setSubmitting(false)
+      setSubmitted(true)
+    }
+  } 
 
   const waMsg = encodeURIComponent(
     `¡Hola! Necesito un profesional.\n\n` +
