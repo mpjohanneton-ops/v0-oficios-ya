@@ -14,7 +14,6 @@ export function Navbar({ onOpenClientModal, onOpenProModal }: { onOpenClientModa
           <a href="#categorias">Servicios</a>
           <a href="#seguridad">Seguridad</a>
           <a href="#urgencias">Urgencias</a>
-          <a href="#seguros">Seguros</a>
           <a href="#planes">Planes</a>
         </div>
         <div className="nav-cta">

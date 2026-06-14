@@ -5,7 +5,6 @@ import { Navbar } from "@/components/navbar"
 import { Hero } from "@/components/hero"
 import { HowItWorks } from "@/components/how-it-works"
 import { Categories } from "@/components/categories"
-import { Seguros } from "@/components/seguros"
 import { Security } from "@/components/security"
 import { Budget } from "@/components/budget"
 import { Urgencias } from "@/components/urgencias"
@@ -32,7 +31,6 @@ export default function Home() {
       <Hero onOpenClientModal={openClient} onOpenProModal={openPro} />
       <HowItWorks />
       <Categories onOpenClientModal={openClient} />
-      <Seguros />
       <Security />
       <Budget />
       <Urgencias onOpenClientModal={openClient} />
